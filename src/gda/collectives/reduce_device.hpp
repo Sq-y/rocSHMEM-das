@@ -1112,7 +1112,7 @@ template <typename Ops>
 __device__ __forceinline__ bool admit_wg(
     GDATeam *team, long *control, long vote, const Ops &ops) {
   ops.join();  // Previous users of this team's pWrk have all left.
-  for (int i = get_flat_block_id(); i < kControlBytes / sizeof(long);
+  for (int i = get_flat_block_id(); static_cast<size_t>(i) < kControlBytes / sizeof(long);
        i += get_flat_block_size())
     store(control + i, 0);
   __syncthreads();
@@ -1210,9 +1210,10 @@ __device__ __forceinline__ void small_wg(T *dest, const State<T> &s, const Ops &
   for (int processed = 0; processed < s.count; processed += window)
     small_read_window_wg<T, Op>(dest, s, processed,
                                 min(window, s.count - processed), ops);
-  // Windows use disjoint RX/partial ranges. Only this final handshake releases
-  // local input readers, and the peer ACK below releases the full TX bank.
-  local_handshake_wg(s, Slots::consumed, 1, ops);
+  // Windows use disjoint RX/partial ranges. Publish every lane before ACK;
+  // try_wg's final team join keeps local inputs alive until all readers finish.
+  // The peer ACK below additionally completes the full TX bank's READ lifetime.
+  publish_wg(ops);
   if (is_thread_zero_in_block()) {
     ops.add(s.control + Slots::read_ack, 1, s.peer_world_rank);
     ops.wait(s.control + Slots::read_ack, 1);
@@ -1226,8 +1227,6 @@ __device__ __forceinline__ void small_wg(T *dest, const State<T> &s, const Ops &
 template <typename T, ROCSHMEM_OP Op, typename Ops>
 __device__ __forceinline__ void pipeline_wg(T *dest, const State<T> &s, const Ops &ops) {
   const int slice = static_cast<int>(kSliceBytes / sizeof(T));
-  const int slices = (s.count - 1) / slice + 1;
-  const long invocation = static_cast<long>(slices) + 1;
   // admit_wg published all input writers, joined the team, and acquired
   // on every lane before selecting this payload path.
   long last_sent = 0;
@@ -1270,7 +1269,9 @@ __device__ __forceinline__ void pipeline_wg(T *dest, const State<T> &s, const Op
     ops.wait(s.control + Slots::credit, last_sent);
     ops.drain(s.peer_world_rank);
   }
-  local_handshake_wg(s, Slots::consumed, invocation, ops);
+  // All payload/credit operations have completed. The enclosing final team
+  // join also joins local input readers before the caller may reuse its input.
+  publish_wg(ops);
 }
 
 template <typename T, ROCSHMEM_OP Op, typename Ops>

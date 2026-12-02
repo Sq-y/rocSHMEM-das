@@ -2,9 +2,9 @@
 
 本轮计划：../plans/2026-12-02-reduce-scatter-performance-tuning.md。
 实验、源码/二进制 SHA256、失败样本和实测值的完整记录：2026-12-02-reduce-scatter-performance-tuning.md。
-状态：执行中；当前候选C23。本文件不是最终验收报告，历史候选条目保留当时状态。
+状态：执行中；当前实测候选C25，C26为显式类型转换整理（正常构建成功，产物不同，独立复验中）。本文件不是最终验收报告，历史候选条目保留当时状态。
 
-当前已验证：C23的13项专项、82项矩阵、双接口全team protocol和原地、两种实际延迟主机输入，以及MAX/OR原单项各900次。性能验收未通过：两个资源合格设备ABBA组的1MiB中位数87.570 GB/s，部分有效小消息仍回退超过5%。此前READ及原地错误的原始失败不删除；最终同构建验收完成前不关闭。完整阶段曲线见2026-12-02-reduce-scatter-c23-checkpoint.md。
+当前已验证：C25的13项专项、82项矩阵、双接口全team protocol和原地、两种实际延迟主机输入，以及MAX/OR原单项各900次。两接口各5组资源合格ABBA完成，四个大消息中位数88.010/96.300/101.870/104.185 GB/s，硬性带宽门槛通过；整体验收仍未通过，16B五组均稳定回退超过5%。此前READ及原地错误的原始失败不删除。完整曲线及全部样本见[实测报告](2026-12-02-reduce-scatter-c25-measurements.md)和[证据清单](2026-12-02-reduce-scatter-c25-evidence.json)。
 
 ## Kernel 语法、同步及可见性
 
@@ -70,3 +70,13 @@ DCU KB支持资料与实际代码证据分别标明在执行记录中。LLVM上�
 `reduce_scatter_wg_das`原有fallback也在全WG范围调用`get_qp_index(pe, wf_info)`。`ActiveWFInfo(ThreadScope::wg)`对每个wave分别得到logical lane0，`get_qp_index`对同一非原子`qp_counter[pe]`递增；与C21修复的hybrid legacy调用范围问题相同。此函数体在本轮冻结baseline与当前候选逐字相同，SHA256为6ff8c4f82a743b809c595416c7c46f013f2b4b118a74f654f63d1d8d94f4f219。
 
 这是已有并发风险，尚未证明它造成当前小消息性能差异，不将静态代码风险包装成性能根因。本轮运行时修改仍限于hybrid及私有helpers，未借此修改该fallback或共享QP实现。是否会阻碍最终小消息验收须继续以实测判断。
+
+## C25/C26后续审查
+
+- C25用最终team join统一承担local input reader结束握手，保留WG publish、READ ACK、逐片credit及payload drain。全team、两种实际延迟host输入、82矩阵及原单项900轮均通过。
+- SMALL仍在ACK后执行acquire_wg；pipeline最终non-PXN internal_sync_wg在rendezvous后对所有lane执行系统fence及WG同步。实际DTK头文件证实__threadfence_system使用seq_cst builtin；无共享barrier修改。
+- C26为清零循环索引显式写出原来的size_t转换，保持语义及源文件行数，正常全目标构建后按完整SHA256验证是否与实测产物相同；不会以源码看似等价代替该核验。
+- 设备小消息fallback的静态QP并发风险及具体未应用补丁另见[单点修复审查](2026-12-02-reduce-scatter-small-fallback-review.md)。此处超出原hybrid私有边界，未擅自修改；是否造成性能回退仍未证明。
+
+- C26正常全目标构建exit0，指定sign-compare警告消失；两架构16个选定RS符号与C25机器码相同，但完整库/APP/GPU对象不同，已按新产物独立通过13专项、82矩阵、四项全team、两项真实延迟输入、三项900次重复调用。新的五组性能复验进行中，未沿用C25验收成绩。
+- C25删除末尾握手后，local_handshake_wg模板及input_ready/consumed槽名已无运行时调用。它们不生成新增运行时工作，但属于后续候选收敛时应清理的私有遗留定义；当前只记录，不在性能组中途改变生产源码或二进制。

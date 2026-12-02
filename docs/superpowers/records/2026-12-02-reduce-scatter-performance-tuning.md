@@ -375,7 +375,7 @@ C3（READ256、窗口1）源码 617f3ab3c392599a9a6cc01b66195af07ae73d2e90fa4c76
 
 - C20共13项专项全部16PE通过、无重试。单次device512KiB、1/2/4/8MiB=60.43/89.44/94.39/101.39/104.26GB/s，日志04d223453307356dc71819bdfbb23b9c21bf13b4f3a36a189e0ee534f4ae621d；host4/8/16/32/64MiB=38.37/54.35/70.03/82.87/89.54，日志554ebfd74c59052e44cd35803a993f75f4ce805f0414991296b0736026c3748e。两节点device26/host24连续样本，外部CU0、错误0、max interval<1.002s。单次四点超过88不足以判定目标达成。
 - c20-device-abba-pilot1按时间ABBA全部exit0，无编译重叠、每节点102连续样本、外部CU0/错误0/max interval<1.002s。1MiB四次依次64.96/87.34/85.79/64.35；B中位数86.565仍低于88，不挑选先前89.44替代。B的2/4/8MiB分别96.87/101.24/104.36和97.05/102.45/103.92。四份原日志SHA及监控见该组summary.json，正式验收仍false。
-- 此组有效小消息按未舍入延迟对应吞吐比较，4/8/16/32/64/128/512/2048B的B中位数较A分别下降7.54/6.70/5.17/5.89/6.49/6.05/6.86/6.27%；4KiB以内均未进入hybrid。仍须多组确认稳定性，但不得忽略该信号。
+- 此组有效小消息按日志打印的延迟对应吞吐比较，4/8/16/32/64/128/512/2048B的B中位数较A分别下降7.54/6.70/5.17/5.89/6.49/6.05/6.86/6.27%；4KiB以内均未进入hybrid。仍须多组确认稳定性，但不得忽略该信号。
 - C21草案审查发现get_qp_index并非纯索引查询，会递增qp_counter[pe]。初稿probe错误地再次选择QP，已在任何部署前改为传入payload原signal_qp；随后发现原legacy调用由所有lane执行，每个wave lane0均会写非原子计数器。改为仅WG leader选QP，其他lane传0（internal_putmem_nbi_wg对非leader不使用此参数；IPC分支也不使用）。共享QP/provider代码未改。
 - 实际selector语句的512线程调用范围模型：C20记录8次选择、返回1失败；C21记录1次、返回0成功，leader选中peer不变。只验证调用契约，不声称模拟了GPU竞争时序。最终C21源码d230bbe0e5fe16b19f661583ebd9d33d0b133abec4a180490e1530837c90150c已双节点同步并启动build/构建；此前094a...和9f04...均仅本地中间草案，未部署。
 - C22仅本地候选ed2ca405336cc2947ec61cc78b085522600b3b65f391e599436cb4720ca01143：基于最终C21，只给hybrid函数定义增加__noinline__，不改任何调用者。针对小消息入口布局/调用栈开销做可证伪实验，不预设是已确定根因。基线和C19的float入口符号分别91128/93252B，二者都包含较多callee保存，VGPR未增；不能宣称已观察到寄存器压力增长。DCU KB两次检索未提供此特定问题的直接结论，最终以实际ISA和对照测量判断。
@@ -447,3 +447,72 @@ C3（READ256、窗口1）源码 617f3ab3c392599a9a6cc01b66195af07ae73d2e90fa4c76
 - DCU KB结束同步检索命中hygon-extend/DeepEP的RDMA/NVL屏障及buffer清零代码，属于类比材料，没有直接证明本项目可删除某次握手；C25依据仍是实际调用图、保留完成协议与延迟输入回归。
 - 验收工具25项测试首次因Windows沙箱禁止os.link在临时目录创建硬链接而错误；未改测试，用普通权限原命令重跑25/25通过。两份日志分别acceptance-unit-current.log及acceptance-unit-unsandboxed.log保留。
 - Git SSH连接恢复，远程perf/reduce-scatter-optimization仍为09421a514502d2a5f886c6037b1d98b9646c81e9。准备同步已经测试的C23阶段检查点及计划/审查/曲线记录；C25仍为独立在测实验，不把检查点称作最终性能验收。
+
+- C23阶段提交21752cc69d459e8734556b76c407a4284887734d已普通快进推送到origin/perf/reduce-scatter-optimization。提交明确NOT performance acceptance；工作区C25实验未混入该提交。
+- C25正常build/ mlx5库及冻结对象链接exit0；APP b95a64122d17d8bcdf490b221bf4784e7abbf0b33febadc74dada3cfec0fa537，checker e3c2ee751e0bb889663a3a645907b12028200290ebe847dabad94a07c374a0ef，库d58096636bd6612a362699801779aed587852f9c71d0d6563db97ae2b322d948，manifest6ee6af3d84367cd5cb87d91c43f44cfb90939509ada371bf9c40b45148be4da8。192轮控制源生命周期模型通过；GPU校验开始。
+
+- C25基础及边界13项全部16PE errors0、exit0、完成标记齐全且无重试，见c25-read64-pipe128-exitjoin-13-correctness-summary.json；82项矩阵1312记录全部通过，日志7cb592397b5a44d6b1d9698961c7f8244f8f934cd970998db4a72118b2079e29，资源8956d2e6a2ed59c8e2c30cdd29705d89c68a107a6de5773227899ad1ae027bb6，APP f625cc01f4971774fced50ed4e719bfea40779a2e836e4a447d21137d23564ba。正确性与CPU fixture链接重叠，不作为性能证据。
+- C25双架构16符号完整解码，逐份原日志哈希核验且UNDECODED=0；manifest3a7432774fbb1b2e8e27e0e3b77862bdca3802dbba0d4b1e930cb9c31c9e9ce9。gfx936 hybrid float72984→72380B，device caller仍28464B。caller原始字节不同（含地址/重定位），未据大小相同认定机器码完全相同。
+
+- C25实际延迟host输入（before_fill=1）两项均90轮16PE errors0/exit0/完成标记：longlong/MAX n2097155 offset1延迟rank15，日志276cbec5cad305444413f1d073ab13b938becba14bd3a028fbec30b5b5cd1c11；float/SUM n8388609 offset1延迟rank11，日志b0e4d711366e20eaf6c32e3d3e2c4ed33d57bb83d56f014c44a29b15130e4ea8。fixture APP bf67e6eebc1033589971ee84a879c091fae63ef27ebc7d7f8137bc485e95dc31。
+- C25两接口protocol/fullteam与inplace/fullteam四项通过，汇总b34b0631d6d50b1cc3a1f50bedb6b674e8618f01d5455eb986a530bbdaf66867；protocol APP c15eff502524f33992fc65c46c867ccbbd2058d47f48837ba5d5e9edcf9a3860，inplace APP92a7d13dd1b2990007f23ff4e58c81315dff9e2f3881f03834edecbc8b9a6a28。既有strided barrier失败未纳入这四项，也未声称修复。所有CPU链接结束后才启动C25设备ABBA。
+
+- C25设备首组ABBA全组exit0，104连续样本/节点、外部CU0/错误0、max interval<1.002s，无CPU构建重叠。两条B的512KiB、1/2/4/8MiB分别62.64/88.31/96.38/102.45/104.41及62.64/88.39/95.63/100.45/104.96；日志971208baa4bf0d094181d84f58e2fd9c9eda0d5610ca5b04e20f90a9531b7680、83846abfdf36138107064e8b946990e8aca415b2f30cf31d85dff6aa682d632a。1MiB中位数88.35，仅一组，不能宣称稳定达标。
+- 同组有效4/16/1024B吞吐中位数相对A分别回退5.457%/6.421%/5.946%，其他4B–4KiB点本组不超过5%；保留c25-small-abba-pilot1.json。小消息路径源码未改，生成代码大小未变不足以证明执行行为完全不变。继续多组确认，不按速度挑选组。
+
+- C25主机首组ABBA：B的4/8/16/32/64MiB分别39.89/56.87/71.36/82.49/89.90及40.02/56.63/71.65/81.45/90.69。两节点102连续样本、外部CU0/错误0/max interval<1.002s；旧8/16MiB低谷在这两条B未复现，A对应2.66/2.53及2.32/2.52。B日志de343f390a3b61999c0a21cc6752d2aff3f4c118e2c30dc6117edf1632e0d84a、e3cc635242026eba550fb09d58d22f87eeed80cf39dd1c9946955de1b6bf748b。
+- C25预先固定顺序补跑两接口第2至5组，不因带宽结果提前选组。所有分组使用同一归档APP，脚本run-c25-followup-groups.py；若资源采样不合格仍保留整组。第2组设备1MiB两条中位数87.38，提示首组达标不能代替多组结论。
+- Ruling: 报告生成器初稿将Windows控制器和Linux监控UTC直接比较，因两者时钟约1–2秒偏移错误地判定没有覆盖；已改用原控制器的因果握手证据：两个MONITOR_READY均收到后才启动A，第四条A退出后才发送STOP，监控记录controller_stop及完成标记。该顺序由实际执行的监控/控制脚本保证，不调整曲线时间、不放宽KFD错误筛选、不将时钟差当性能根因。原始数据均不变。
+
+## C25五组结果与正常构建整理
+
+- 两接口预定五组ABBA均完成；每接口A/B各10条完整曲线，全部资源合格，无编译重叠。设备四点中位数1/2/4/8MiB=88.010/96.300/101.870/104.185 GB/s，按用户中位数准则四个硬性带宽门槛通过。1MiB全样本86.54–90.72，不能说每次都超过88。
+- 主机8/16/32/64MiB中位数56.630/71.635/82.065/90.785。十条曲线未复现原8/16MiB异常低谷；完整曲线、min–max、逐组资源资格及原日志哈希见2026-12-02-reduce-scatter-c25-measurements.md和c25-multigroup-analysis.json。
+- 整体验收仍失败：设备16B五组相对A吞吐分别回退6.421%/6.532%/5.345%/6.730%/5.226%，合并中位数回退6.214%，属稳定>5%回退。4B、512B合并回退5.154%、5.114%；4KiB第四组回退20.223%也保留，不作速度剔除。该路径仍未进入hybrid，原设备fallback静态QP并发风险尚未获得范围例外许可，未部署review-only补丁；不声称已证明该风险是性能根因。
+- Ruling: C26仅显式写出准入清零循环比较中原本隐式发生的size_t转换，消除-Wsign-compare；不改循环索引、边界、步长、行数或比较语义。源码dad81da8c90e498aa7df03c6a850818d13340a190d616afcffaf6cd70433e6c8。正常build/全目标构建后将比较库/标准APP/配置的完整SHA256；只有二进制逐字相同才复用C25性能证据，否则必须标为新构建重新实测。
+
+- C25原单项checker的MAX900、long/OR900、longlong/OR900三项全部16PE errors0/exit0/完成标记；日志089f7ef8a2c5db8503f4a83b56480740d9c5ceb83aff6b53d01cf7cba09a71b0、54c87f337ceccd1dca79897fe6b0e6fde62e293d4eb3e44475fa53614de799d5、db4339f3afbeb99d1ed10ec6349d455c2bac70b981470e1ae3f2fa591809b0c1。与C26正常构建重叠，仅用于正确性。
+- 表述校正：小消息回退用标准日志打印的Latency(us)两位小数计算，不是取得了未舍入计时器原始值。此方法避免BusBw打印为0.00/0.01时的量化失真；约480us处0.005us舍入误差远小于已观察的5%–6%回退。原日志和计算值不变。
+
+- 结束可见性补充审查：C25 SMALL仍保留ACK后的acquire_wg；pipeline返回前的try_wg最终ops.join进入non-PXN barrier_wg→internal_sync_wg，该函数在rendezvous后对所有lane执行__threadfence_system及__syncthreads。实际DTK amd_device_functions.h中__threadfence_system定义为__builtin_amdgcn_fence(__ATOMIC_SEQ_CST, "")，见dtk-threadfence-system-definition.json及厂商头文件SHA。因此并非仅删除最后acquire而没有替代；最终team同步同时承担输入读者join及全lane fence。共享barrier实现没有修改。
+
+- C26正常build/全目标构建达到100%、编译/链接exit0，但完整库/APP哈希不等于C25；构建脚本最后的等价性断言失败，非编译失败。当前库44e5cbf568209b6c266667bd4b67761c24f85f8fcdcab27ea4f6f2f5e09f9240，正常标准APP d7d4abf46d02650391aaa38bec2e287a38755550cc35d32ec48fe7a3790fdf4c，CMakeCache仍9dafe4300230a58ef5bcc3e590e8e8baedb2e8c0f7514bc9b293403d39060b3a，manifest9002d9b2eee0084b99f49ea89d372ebdadbc214f8b23a79c36e492bf0817ab35。严格执行前述规则：C25五组结果继续只代表C25归档，不直接作为当前正常构建的验收成绩。归档C26并重新验证。
+
+- C26归档build-rs-c26-read64-pipe128-signcompare-20261202T095446125Z，标准APP与正常build/相同d7d4abf46d02650391aaa38bec2e287a38755550cc35d32ec48fe7a3790fdf4c；checker17afd9c7eb19c2fae1a2c4d377b6a2b9263e14879ee79a1076d1ca2b1175804b，归档manifestd874f5d0b6cf8a84e5a9b4c3a0317db7db63050cef7e5370711851925e88ddd4。全目标构建相对C25仅tile_rma_tester.cpp.o标准测试对象哈希变化，测试源未改；生产库也不同，因此不解释为只有可执行文件时间戳差异。
+- 正常构建日志SHA5e2f9365ac74dc59b66495d31a23cb1ef211b0981d920aec9c55c1f9af69c657，指定1115行sign-compare警告已消失；其他既有警告仍在，不声称整个项目零警告。validate-c26.py已双节点哈希核验并启动完整正确性复验；只有结束后才开展新性能曲线。
+
+## C26恢复执行与独立验证
+
+- C26全部13项专项、82项矩阵（1312条case/PE记录）、四项全team protocol/inplace、两项真实延迟输入及三项900次重复调用均完成。下载后逐份核验日志SHA、退出码、16PE数值结果和完成标记；汇总c26-correctness-verified.json。共享strided barrier既有失败仍未修复。全部fixture链接与正确性序列结束后，才启动新的C26两接口各5组ABBA。
+- C25/C26选取的16个RS符号机器码逐字相同，但两架构完整GPU代码对象哈希不同；不据选定符号相同放宽完整二进制身份规则。C26全部16份ISA日志已下载校验，UNDECODED=0。首次本地检查误把正常UNDECODED=0标签当错误，已修正为精确检查其数值，未改原始日志或远程分析。
+
+- C26设备第1组ABBA资源合格，四点中位数88.655/96.085/102.050/103.630 GB/s，仅阶段结果。主机第1组的首条冻结基线A在最后打印8MiB后停滞，300s返回124，尚未执行B；整组排除，原始日志及监控保留，失败汇总SHA 630a997ecc3efda6a24d91250ca410c7bb2e2043b870b25dd5b6bcdbb6aacfdb。两节点各306样本、外部CU0/fault0/错误0，不能归因为资源干扰，也不能称为C26回归。两节点无残留APP后才恢复后续组；原定2–5组顺序不变，末尾追加主机第6组以补足一次执行失败。不修改冻结基线，不因慢而剔除成功曲线。
+
+- 基线主机超时组的资源补查：两节点HCU显存峰值分别28%/26%，采集到的mlx5错误/重试/超时/丢弃相关计数器无增量，见c26-host-baseline-timeout-resource-analysis.json。这些观察仍不能证明NIC或驱动无缺陷，也不能据此确定停滞根因；后续主机第2组完整ABBA通过，不改动或修补冻结基线来取得有效组。
+- DCU KB追加检索dcu-kb-c26-small-layout.log命中Hygon gfx936资源元数据/occupancy分析指导，未给出本项目小消息回退的直接归因。当前16个选定符号字节相同与整体代码对象不同都已保存，继续区分静态布局证据和运行时间证据。
+- 消融准备：C23与C25标准测试对象及CMakeCache哈希完全一致，源码差异只涉及末尾本地握手合并；已准备独立ABBA监控，将A精确限定为C23归档、B为C25归档。仅准备脚本，尚未执行，不将跨时段中位数差直接归因为该优化。
+
+## 后续私有准入控制实验设计（C27草案，未部署）
+
+- C26前三组1MiB结果不足以证明88门槛。旧独立插桩曾显示准入占1MiB时间的大部分；该证据属于旧候选，不冒充C26当前阶段分解。当前源码可直接确认16PE root fan-in/fan-out每次各8个跨节点控制PUT。拟在RS私有admit_wg内部使用按team rank构造的二项树汇总一致性，再沿同树分发决策；双8PE节点对应每方向1个跨节点PUT。此计数不等于已测性能收益，不宣称限制所有WG聚合流量。
+- 保留两次初始化join、所有lane输入publish/acquire、拒绝路径join与接受路径最终join；payload READ/PUT、WG配置、上层接口、scratch布局和共享资源均不变。每个rank汇总子树后只发送一次上行投票，使用独立vote与decision_source词保存两个方向的源数据直到最终join；不会在异步传输尚读源时覆盖。树仅依赖统一team rank/size，不能依赖待投票验证的IPC拓扑，所以局部拒绝或非2次幂团队也能一致回退。
+- 先用实际helper的并发延迟传输模型验证单rank否决、不同模式、全部否决、非零first、重复与拒绝后立即复用；另外先让旧实现失败于跨节点控制PUT数量上限。该CPU模型不证明GPU/NIC内存可见性；候选必须重新构建、校验和两接口测量。当前C26正式组完成前只准备本地草案，不切换生产源码或构建。
+
+- C27本地草案45bd21803fd7237f91004239ff7f6d0ed6ab699c5641b7ba2973fbfe3b51a3f6已生成，尚未安装或远程构建。增强实际helper模型覆盖4/5/6/8/12/16 ranks、first0/32、每个rank逐一拒绝/模式不一致、全部拒绝和立即复用，共354轮。旧C26在n4观测跨域控制PUT64而上限32，测试退出1；新树模型每种2次幂团队每轮恰为2个跨域PUT，354轮通过。仍然只有CPU控制与源生命周期证据，不是GPU正确性或性能收益。
+
+- C26主机第3组尾次A再次在最后打印8MiB后300s超时124；首条A与两条B均已完成，也整组排除，保留三条完整曲线和失败部分曲线。汇总SHA 889a0a03de9298ed18ed12a0931f711f884b9d13bc861e4c1ffc7f7df244189f。两节点无残留APP后，继续第4/5组，末尾按时间顺序补主机6/7组；这属于执行错误补样，不按带宽择优。若再次失败，先停下检查，不在运行中跳过失败A。
+
+- 更正此前“当前hipprof帮助未列PMC”的错误记录：hipprof-help-current.log第76–84行实际明确含--pmc、--pmc-read、--pmc-write、--pmc-type、--kernel-name和--kernel-profile-mode。此前工具能力检查漏读，不是工具不支持。DCU KB hipprof-guide.md也列出这些能力，正在核对厂商手册与实际安装版本，再安排独立诊断；不得将profiler数据替代正常性能样本。
+- 主机第4组首条冻结基线再次300s退出124，两节点306样本/外部CU0/fault0/错误0。累计三次同边界停滞，主机补组暂停；第5/6/7主机组尚未启动。先完成无该失败的设备第5组，然后进行针对性诊断。已完成B数据继续保留，不用失败组内成功B补足正式样本数量。
+
+- C26设备5组全部资源合格、A/B各10条完整曲线。1/2/4/8MiB中位数87.885/96.225/101.550/104.355 GB/s，1MiB未达88，不用C25的88.010替代；C26自身未通过带宽门槛。主机当前仅第2组资源合格，其余1/3/4组因冻结基线超时排除，未满足5组要求；详见C26独立报告。准备以相同C26 APP先完成当前主机trace，再开展C27私有准入控制候选。
+
+- 当前C26主机hipprof trace已完成exit0，rank0/8各750个RS kernel（25尺寸×10预热+20计时）。rank0在4/8/16/32/64MiB的kernel均值1567.07/2212.80/3488.66/6149.96/11108.72us，stream间隙仅0.63%/0.44%/0.29%/0.17%/0.09%；对应最大值1618.08/2255.20/3532.48/6477.77/11625.93us。rank8同量级，8MiB最大2571.20us。当前这一条诊断曲线未出现旧8/16MiB数十毫秒等待，不能扩大为所有场景无长尾。API启动中位数rank0约5us/rank8约2.4us；记录仅诊断，不加入性能验收。
+- 新profile收集脚本初次调用标准验收parser被正确拒绝（只有RS_PROFILE_COMPLETE，没有RS_PERFORMANCE_COMPLETE）。已改为单独核验profile完成标记并从HIP trace解析时序，未篡改原日志或放宽标准验收工具。
+- bw61/bw45当前源码、正常build/库与APP及归档逐字相同，两个APP在当前环境的动态依赖哈希相同；部署清单c26-deployment-bw61.json/c26-deployment-bw45.json。不把当前依赖相同解释为未经历史哈希证明的全程不变。
+
+- PMC READ诊断同一C26 APP在打印rank映射后无曲线进展。运行超过300s后按独有RS_PROFILE_DIR+精确APP/参数受控停止；launcher exit143，不伪称600s自动超时或正常完成。bw61仅匹配本任务11个APP/hipprof进程，剩余0；bw45确认无残留。原trace DB被锁/存在hot journal，先前只读查询分别返回database is locked / attempt to write a readonly database，没有修改原文件。该次无有效PMC结论，工具/采集机制原因待查；普通trace成功与PMC模式停滞仅为对照证据。
+- C27最终本地草案3c3f871e44841fd95505e07f76a8633114f96fbf68bd92187906a597843f573d同步清理了无调用的local_handshake_wg和两个废弃槽名，所有实际scratch数值偏移不变。354轮增强协议模型再次通过。旧45bd草案保留，尚未安装任何C27源码；C26依旧是canonical。
+
+- C23/C25末尾握手单因素ABBA两接口各一组资源合格。设备512KiB/1/2/4/8MiB中位数变化-0.330/+0.410/-0.072/+0.434/+0.255%；主机4/8/16/32/64MiB变化+2.248/+1.772/+0.835/-0.190/+0.644%。设备1MiB两条B87.29/86.41仍低于88，不将微小变化认定为稳定收益；主机小中消息方向有利。完整消融及身份见endjoin-ablation.md/evidence.json，其他保留优化的最终消融尚未完成。
+- PMC原DB/journal/config六文件下载校验，副本SQLite恢复后只有空CONFIG/STR_TABLE。原文件哈希保持不变；回滚未提交事务后无可用记录，不据此断言原运行从未采集任何事件。正在有界验证RS kernel过滤；若仍失败不伪造PMC指标。
