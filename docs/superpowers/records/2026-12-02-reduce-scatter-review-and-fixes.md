@@ -1,0 +1,72 @@
+# Reduce-scatter 审查与修复索引
+
+本轮计划：../plans/2026-12-02-reduce-scatter-performance-tuning.md。
+实验、源码/二进制 SHA256、失败样本和实测值的完整记录：2026-12-02-reduce-scatter-performance-tuning.md。
+状态：执行中；当前候选C23。本文件不是最终验收报告，历史候选条目保留当时状态。
+
+当前已验证：C23的13项专项、82项矩阵、双接口全team protocol和原地、两种实际延迟主机输入，以及MAX/OR原单项各900次。性能验收未通过：两个资源合格设备ABBA组的1MiB中位数87.570 GB/s，部分有效小消息仍回退超过5%。此前READ及原地错误的原始失败不删除；最终同构建验收完成前不关闭。完整阶段曲线见2026-12-02-reduce-scatter-c23-checkpoint.md。
+
+## Kernel 语法、同步及可见性
+
+| 发现 | 处理 | 验证与限制 |
+|---|---|---|
+| 固定8路局部归约暴露内联16B store源VGPR过早复用；对齐float结果部分写0 | C8在RS私有store_system的同一asm内加入vmcnt(0)，覆盖gfx936/gfx938，保留glc/slc | 独立无NIC/IPC leaf复现旧版失败、新版四路径通过；13项GPU校验通过。完整LLVM MC解码确认等待实际存在；gfx938仅编译/ISA，实测硬件为gfx936 |
+| 批量READ/PUT需要明确目标槽位、源生命周期、完成与可见性的不同职责 | READ使用独立NIC inbox，SMALL各窗口独立RX范围；准入保留初始化前后两次join，接受路径等待非零决策并在最终join前保持源字不变，拒绝路径另join；payload保留drain/probe/ready/HDP/credit | CPU延迟完成模型仅证明控制流程假设；GPU专项检查与最终矩阵另行记录，不能仅凭fence视为RDMA完成 |
+| 单WG窗口不能约束所有WG共享QP的聚合压力 | 只声称局部READ窗口/单credit分片；未新增跨WG全局状态 | 主机与设备WG及context生命周期不同，逐接口实测，不按测试编号选择算法 |
+
+DCU KB支持资料与实际代码证据分别标明在执行记录中。LLVM上游hazard规则是辅助来源，不当作Hygon供应商故障公告。
+
+## C++ 语法与潜在问题
+
+- 向量读取先检查16B对齐，使用memcpy/bit_cast建立实际对象；不通过Pack指针对T数组作违规类型解引用。
+- RS私有store helper为put_asm构造其实际读取的整型对象；向量内联asm的异步寄存器使用另由C8修复处理。
+- 源/目标完整heap范围、乘法上限、非重叠、scratch容量均在映射前判断；不同PE的本地准入结果必须经过集体投票，不能单PE提前进入fallback。
+- CPU模型的Windows long宽度不能代表Linux LP64，已补Linux sizeof(long)==8运行；显式记录这一验证范围修正。
+- 现有编译警告需与冻结基线区分；不把编译exit0等同于无警告，不改变全项目警告策略。
+
+## 架构、维护性和定义位置
+
+- 运行时修改限于src/gda/collectives/reduce_device.hpp内RS私有namespace及hybrid_reduce_scatter_wg_nopxn适配层。主机分片、WG/kernel参数、公共API、共享provider/QP和全局资源管理保持冻结。
+- helpers分别负责scratch布局、IPC映射、向量/尾部局部归约、准入、SMALL窗口、pipeline和完成协议。入口只作准入与路径选择，命中提前返回。
+- NativeOps保留成员作用域中的私有context访问。每个适配器注明leader或全WG调用契约，禁止将leader-only操作混入需要全WG参与的函数。
+- State是单次调用状态，没有新增GDATeam持久字段；源指针保留完整nreduce步长，输出偏移遵循elem_offset/elem_count。
+- 临时候选与诊断放tmp/scripts，原始证据放tmp/logs；标准测试器未修改。C14已校正READ64注释；最终保留候选仍须核对pipeline分片注释与实际配置。
+
+## 已有框架缺陷与实验工具修复
+
+| 项目 | 结论与处理 |
+|---|---|
+| strided team、多wave的共享barrier索引 | 冻结baseline也在stride2、512线程、n=8停滞；64线程控制通过。internal_direct_barrier_wg的j初值遗漏wf_id乘stride。属于既有共享代码，用户边界内不修改；不计为新RS回归，也不宣布该场景正确性通过 |
+| 外层timeout终止wrapper后EXIT trap误写0、MPI子进程残留 | 原失败保留；按明确APP/参数清理自身进程。辅助runner改内部timeout --kill-after与显式TERM/INT退出码，完成标记及所有rank结果与exit共同判断 |
+| dccobjdump在首个s_endpgm截断函数 | 改用DTK LLVM MC API按ELF符号真实范围解码，要求UNDECODED=0并保存对象/字节/工具哈希，不改生产机器码 |
+| 无效性能样本或不足样本误判达标 | 验收解析器拒绝非完整曲线、失败退出、重复日志与hash不符；始终overall_accepted=false，资源资格、ABBA顺序和正确性独立审查。25项单元测试通过 |
+
+最终完成仍需同一生产构建下的完整正确性记录、两接口各5组合格ABBA、四目标点中位数均≥88GB/s，以及无未解决的可复现异常突降。
+
+## 原地及READ修复历程（各条为当时状态）
+
+- C14在hybrid内部legacy局部归约后增加全rank读者完成join，防止alias输出覆盖其他IPC slot未读完的输入。冻结baseline和C12均失败的host int/SUM n524305/i16384，在C14完整host原地fixture通过。
+- C14设备原地出现一次double/MAX n262145错误；冻结baseline一次通过、C14后续两次通过均不能消除此失败。当前列为未解决，独立fallback-witness构建对比普通与uncached receive load，尚未以猜测修改共享helper或provider。
+- C15仅补齐大消息64KiB对照，继承C14回退状态，不等同正确性问题已解决。所有性能候选均不得绕过此正确性门槛。
+- 扩展矩阵新增未解决项：C14 host long/OR n2097155、offset1，第3迭代尾部actual63/expected127；矩阵55通过/1失败/26未执行。C14复测90次通过；冻结baseline同对象90次对照330秒未完成后受控终止，不能把两种不同失败合并成同一根因。正在以隔离SMALL尾部见证区分局部归约、发布与接收。
+- 后续又观察到相同PE0/index196610的host longlong/MAX iteration6 actual18/expected19，以及longlong/OR iteration0 actual31/expected63。后者在首轮发生，故不能将所有失败解释为前一轮数据残留。原始日志分别8fbea1c2782c74deb7d551f721c42e525f3eecb413b468ca1a47abccd1fc250b和06698e30fd7c1d2ae57b0fe880b10898a9a6878c504dd0538babb6462676349f。
+- 准入主动投票候选C16通过13项专项检查，但这些检查不覆盖上述全部失败组合；设备1MiB单次pilot82.32<88，未晋升验收。C17草案仅合并接受路径第三次准入join，以非零决策等待及函数末尾既有join保证控制源生命周期；拒绝路径仍在返回前join。必须通过后续GPU校验及双接口测量才能保留，不能把CPU模型当GPU正确性证据。
+- 进一步见证将SMALL尾部错误定位到READ CQ完成后、接收数据稳定可见前的消费：wire-cq的43200条记录里出现4次RX前后变化，所有对应CQ均已覆盖提交READ、HDP地址非零；其中一次造成MAX输出20/expected18，exit1。原日志f71291381830cbe609c331cca5ae459ae5acdeb7236de68ff210a95bce4a3d1c。不将此证据扩大为NIC/驱动硬件根因。
+- C19候选在RS私有NativeOps中增加同NIC self QP读回，使用独立control[96]探针，再执行既有HDP/acquire/merge。没有共享provider或主机路径修改；已构建并通过原失败MAX工作量900次首次检查，后续验证未完成，修复状态仍为待验证。
+- C19累计四次900轮检查（MAX、longlong/OR；构建重叠MAX、long/OR）全部16PE通过；13项专项和双接口原地fixture也通过。保留旧失败，完整矩阵与最终实现验收仍待完成。
+- 新增明确C++并发缺陷：legacy get_qp_index调用原先在全WG执行，ActiveWFInfo令每个wave的lane0递增共享非原子qp_counter。C21仅WG leader选QP，内部PUT全WG契约不变；probe复用该原索引而不再次递增。调用范围模型旧代码8次/预期1次失败，新代码1次通过。没有修改共享QP实现。
+- C21同时将legacy接收协议与已验证fast pipeline对齐：独立scratch probe，payload drain/readback/drain后ready，接收HDP/acquire后私有uncached merge。不会把“静态发现协议缺口”包装为已证明原地偶发错误的唯一根因；需要冻结失败fixture和新增完整矩阵实测。当前已同步构建，尚未验证。
+
+
+## 后续编译与代码布局检查
+
+- C22增加hybrid定义的noinline已通过双架构实际链接、13项专项、82项矩阵及双接口原地校验。实际device kernel LDS由1048B增至11288B，VGPR仍128；函数边界虽减小caller代码，不能直接认为降低硬件资源使用。首组ABBA仍有小消息>5%回退，优化待定。
+- 准入清零循环的int索引与size_t常量比较触发-Wsign-compare；数值范围固定512词，当前无负数或溢出风险。记录为待统一类型的编写规范问题；不得用关闭警告替代修复。
+- C23只删重复input-ready握手；审查依据是准入publish→全team join→每lane acquire已建立输入发布。保留最后读者join/ACK/credit，不扩大到共享barrier/provider。需实际延迟host输入回归证明，不以CPU控制模型替代。
+
+
+## 小消息路径的独立静态发现（未修改）
+
+`reduce_scatter_wg_das`原有fallback也在全WG范围调用`get_qp_index(pe, wf_info)`。`ActiveWFInfo(ThreadScope::wg)`对每个wave分别得到logical lane0，`get_qp_index`对同一非原子`qp_counter[pe]`递增；与C21修复的hybrid legacy调用范围问题相同。此函数体在本轮冻结baseline与当前候选逐字相同，SHA256为6ff8c4f82a743b809c595416c7c46f013f2b4b118a74f654f63d1d8d94f4f219。
+
+这是已有并发风险，尚未证明它造成当前小消息性能差异，不将静态代码风险包装成性能根因。本轮运行时修改仍限于hybrid及私有helpers，未借此修改该fallback或共享QP实现。是否会阻碍最终小消息验收须继续以实测判断。
