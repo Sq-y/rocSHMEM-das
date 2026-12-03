@@ -1075,18 +1075,31 @@ __device__ __forceinline__ void merge_staged(
   }
 }
 
-// WG leader only. Reduce vote equality up a binomial tree of team ranks.
-// The tree does not depend on the IPC topology being voted on, so a rejecting
-// PE or a non-power-of-two team still participates in the same protocol.
-// Each child sends once into its own inbox index; zero means not yet arrived.
+struct AdmissionTree {
+  int parent;
+  int child_begin;
+  int child_end;
+};
+
+// Two rank groups limit the control path to two edges. For two equally sized
+// IPC domains only their leaders communicate across domains, without relying
+// on the topology currently being voted on. Odd team sizes can reject safely.
+// try_wg restricts this bootstrap to teams of 4..16 ranks.
+__device__ __forceinline__ AdmissionTree admission_tree(int rank, int ranks) {
+  const int split = (ranks + 1) / 2;
+  if (rank == 0) return {-1, 1, split + 1};
+  if (rank == split) return {0, split + 1, ranks};
+  return {rank < split ? 0 : split, 0, 0};
+}
+
+// WG leader only. Each child sends once into its own inbox index; zero means
+// not yet arrived. Negative votes or differing modes reject the whole team.
 template <typename Ops>
 __device__ __forceinline__ long gather_admission_votes(
     GDATeam *team, long *control, long vote, const Ops &ops) {
   long decision = vote;
-  for (int span = 1; span < team->num_pes && (team->my_pe & span) == 0;
-       span <<= 1) {
-    const int child = team->my_pe + span;
-    if (child >= team->num_pes) continue;
+  const AdmissionTree tree = admission_tree(team->my_pe, team->num_pes);
+  for (int child = tree.child_begin; child < tree.child_end; ++child) {
     ops.wait_nonzero(control + Slots::received_votes + child);
     ops.hdp(team->get_pe_in_world(child));
     detail::atomic::threadfence<detail::atomic::memory_scope_system,
@@ -1103,10 +1116,10 @@ __device__ __forceinline__ long gather_admission_votes(
 template <typename Ops>
 __device__ __forceinline__ void exchange_admission_decision(
     GDATeam *team, long *control, long vote, const Ops &ops) {
+  const AdmissionTree tree = admission_tree(team->my_pe, team->num_pes);
   long decision = gather_admission_votes(team, control, vote, ops);
   if (team->my_pe != 0) {
-    const int parent = team->my_pe & (team->my_pe - 1);
-    const int peer = team->get_pe_in_world(parent);
+    const int peer = team->get_pe_in_world(tree.parent);
     // No transfer has used this rank's vote word before its subtree is ready.
     store(control + Slots::vote, decision);
     ops.fence();
@@ -1120,14 +1133,10 @@ __device__ __forceinline__ void exchange_admission_decision(
   }
   store(control + Slots::decision_source, decision);
   ops.fence();
-  for (int span = 1; span < team->num_pes && (team->my_pe & span) == 0;
-       span <<= 1) {
-    const int child = team->my_pe + span;
-    if (child < team->num_pes)
-      ops.put_nbi(control + Slots::received_control,
-                  control + Slots::decision_source, sizeof(long),
-                  team->get_pe_in_world(child));
-  }
+  for (int child = tree.child_begin; child < tree.child_end; ++child)
+    ops.put_nbi(control + Slots::received_control,
+                control + Slots::decision_source, sizeof(long),
+                team->get_pe_in_world(child));
 }
 
 // All team WGs enter this bootstrap, including a PE whose local admission
