@@ -891,11 +891,10 @@ struct Slots {
   // NIC-written inboxes, separated from GPU-written publication words by
   // 128 bytes, as in the source RS protocol (not a cache-line-size claim).
   enum { ready = 0, credit = 4, read_ready = 9, read_ack = 10,
-         input_ready = 16, consumed = 17,
          vote = 32, decision_source = 33, received_control = 48,
          received_votes = 64, read_flush = 96 };
 };
-static_assert(sizeof(long) == 8 && Slots::input_ready * sizeof(long) == 128);
+static_assert(sizeof(long) == 8);
 static_assert((Slots::received_control + 1) * sizeof(long) <= kControlBytes);
 static_assert((Slots::received_votes + 2 * kMaxLocalRanks) * sizeof(long) <= kControlBytes);
 static_assert((Slots::read_flush + 1) * sizeof(long) <= kControlBytes);
@@ -1076,38 +1075,63 @@ __device__ __forceinline__ void merge_staged(
   }
 }
 
-// Root leader only. Every non-root PE publishes its immutable vote into a
-// distinct root inbox after initialization has joined. Zero is reserved for
-// not-yet-arrived; legal votes are positive mode/width codes or -1 rejection.
-// A rejected admission completes all control traffic before returning; an
-// accepted admission retains its source words until try_wg's final join.
+// WG leader only. Reduce vote equality up a binomial tree of team ranks.
+// The tree does not depend on the IPC topology being voted on, so a rejecting
+// PE or a non-power-of-two team still participates in the same protocol.
+// Each child sends once into its own inbox index; zero means not yet arrived.
 template <typename Ops>
 __device__ __forceinline__ long gather_admission_votes(
     GDATeam *team, long *control, long vote, const Ops &ops) {
-  int flush_peer = team->get_pe_in_world(0);
-  for (int rank = 1; rank < team->num_pes; ++rank) {
-    ops.wait_nonzero(control + Slots::received_votes + rank);
-    const int peer = team->get_pe_in_world(rank);
-    if (ops.mapped_slot(peer) < 0) flush_peer = peer;
-  }
-  // All inboxes now contain immutable votes. QP HDP pointers refer to the
-  // same receiving device's hipDeviceAttributeHdpMemFlushCntl register;
-  // acquire once after all arrivals, before comparing any received value.
-  // An all-IPC team keeps the root peer and hdp() is a no-op.
-  ops.hdp(flush_peer);
-  detail::atomic::threadfence<detail::atomic::memory_scope_system,
-                             detail::atomic::memory_order_acquire>();
   long decision = vote;
-  for (int rank = 1; rank < team->num_pes; ++rank) {
-    if (uncached_load(control + Slots::received_votes + rank) != vote)
+  for (int span = 1; span < team->num_pes && (team->my_pe & span) == 0;
+       span <<= 1) {
+    const int child = team->my_pe + span;
+    if (child >= team->num_pes) continue;
+    ops.wait_nonzero(control + Slots::received_votes + child);
+    ops.hdp(team->get_pe_in_world(child));
+    detail::atomic::threadfence<detail::atomic::memory_scope_system,
+                               detail::atomic::memory_order_acquire>();
+    if (uncached_load(control + Slots::received_votes + child) != decision)
       decision = -1;
   }
   return decision;
 }
 
+// WG leader only. Vote and decision use distinct immutable source words:
+// an ancestor may deliver the decision while the upward PUT is still pending.
+// Neither word can be reused before the rejection join or final payload join.
+template <typename Ops>
+__device__ __forceinline__ void exchange_admission_decision(
+    GDATeam *team, long *control, long vote, const Ops &ops) {
+  long decision = gather_admission_votes(team, control, vote, ops);
+  if (team->my_pe != 0) {
+    const int parent = team->my_pe & (team->my_pe - 1);
+    const int peer = team->get_pe_in_world(parent);
+    // No transfer has used this rank's vote word before its subtree is ready.
+    store(control + Slots::vote, decision);
+    ops.fence();
+    ops.put_nbi(control + Slots::received_votes + team->my_pe,
+                control + Slots::vote, sizeof(long), peer);
+    ops.wait_nonzero(control + Slots::received_control);
+    ops.hdp(peer);
+    detail::atomic::threadfence<detail::atomic::memory_scope_system,
+                               detail::atomic::memory_order_acquire>();
+    decision = uncached_load(control + Slots::received_control);
+  }
+  store(control + Slots::decision_source, decision);
+  ops.fence();
+  for (int span = 1; span < team->num_pes && (team->my_pe & span) == 0;
+       span <<= 1) {
+    const int child = team->my_pe + span;
+    if (child < team->num_pes)
+      ops.put_nbi(control + Slots::received_control,
+                  control + Slots::decision_source, sizeof(long),
+                  team->get_pe_in_world(child));
+  }
+}
+
 // All team WGs enter this bootstrap, including a PE whose local admission
-// failed. It uses only the existing team barrier and symmetric team scratch;
-// IPC source mappings and the optimized payload protocol are not needed yet.
+// failed. Only existing symmetric scratch and the team barrier are needed.
 template <typename Ops>
 __device__ __forceinline__ bool admit_wg(
     GDATeam *team, long *control, long vote, const Ops &ops) {
@@ -1118,49 +1142,16 @@ __device__ __forceinline__ bool admit_wg(
   __syncthreads();
   if (is_thread_zero_in_block()) store(control + Slots::vote, vote);
   publish_wg(ops);
-  ops.join();  // All control words are initialized and input writers joined.
-
-  // All inboxes are initialized before any peer may publish. A negative
-  // vote participates too; rejecting ranks must reach the same final join.
-  if (team->my_pe != 0 && is_thread_zero_in_block())
-    ops.put_nbi(control + Slots::received_votes + team->my_pe,
-                control + Slots::vote, sizeof(long), team->get_pe_in_world(0));
-
-  if (team->my_pe == 0 && is_thread_zero_in_block()) {
-    const long decision = gather_admission_votes(team, control, vote, ops);
-    store(control + Slots::decision_source, decision);
-    ops.fence();
-    for (int rank = 1; rank < team->num_pes; ++rank)
-      ops.put_nbi(control + Slots::received_control, control + Slots::decision_source,
-              sizeof(long), team->get_pe_in_world(rank));
-  }
-  // Receiving a nonzero decision proves root has collected every initialized
-  // vote. An accepting PE can proceed without another full-team barrier:
-  // vote/decision source words remain immutable until try_wg's final join.
-  // Payload operations use separate words and banks in this team's scratch.
-  if (team->my_pe != 0 && is_thread_zero_in_block())
-    ops.wait_nonzero(control + Slots::received_control);
-  if (is_thread_zero_in_block()) ops.hdp(team->get_pe_in_world(0));
+  ops.join();  // Every inbox is initialized and all input writers have joined.
+  if (is_thread_zero_in_block())
+    exchange_admission_decision(team, control, vote, ops);
   acquire_wg();
-  const int slot = team->my_pe == 0 ? Slots::decision_source : Slots::received_control;
-  const bool accepted = uncached_load(control + slot) > 0;
+  const bool accepted = uncached_load(control + Slots::decision_source) > 0;
   __syncthreads();
-  // Rejection enters a fallback that may reuse this page immediately. All
-  // ranks therefore drain and rendezvous before releasing the bootstrap words.
+  // A fallback may reuse scratch immediately; finish all control traffic first.
+  // Accepted work retains these words until try_wg's final team join.
   if (!accepted) ops.join();
   return accepted;
-}
-
-template <typename T, typename Ops>
-__device__ __forceinline__ void local_handshake_wg(
-    const State<T> &s, int word, long epoch, const Ops &ops) {
-  publish_wg(ops);
-  if (is_thread_zero_in_block()) {
-    store(s.control + word, epoch);
-    for (int slot = 0; slot < s.local_size; ++slot)
-      ops.wait(reinterpret_cast<long *>(ops.local_ptr(s.control, slot)) + word, epoch);
-  }
-  acquire_wg();
 }
 
 // Every lane participates. The outgoing full TX bank stays immutable until

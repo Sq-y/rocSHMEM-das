@@ -516,3 +516,19 @@ C3（READ256、窗口1）源码 617f3ab3c392599a9a6cc01b66195af07ae73d2e90fa4c76
 
 - C23/C25末尾握手单因素ABBA两接口各一组资源合格。设备512KiB/1/2/4/8MiB中位数变化-0.330/+0.410/-0.072/+0.434/+0.255%；主机4/8/16/32/64MiB变化+2.248/+1.772/+0.835/-0.190/+0.644%。设备1MiB两条B87.29/86.41仍低于88，不将微小变化认定为稳定收益；主机小中消息方向有利。完整消融及身份见endjoin-ablation.md/evidence.json，其他保留优化的最终消融尚未完成。
 - PMC原DB/journal/config六文件下载校验，副本SQLite恢复后只有空CONFIG/STR_TABLE。原文件哈希保持不变；回滚未提交事务后无可用记录，不据此断言原运行从未采集任何事件。正在有界验证RS kernel过滤；若仍失败不伪造PMC指标。
+
+## C26检查点与C27实施
+
+- C26检查点22ee6c0fc1e45b35d5c7d8ad59fa4ed4d6e73191已推送origin/perf/reduce-scatter-optimization并独立ls-remote核对；25项验收工具测试本轮再次通过。该提交明确NOT performance acceptance。
+- PMC RS kernel过滤重试仍在300s退出124，两节点无残留APP/hipprof。已保留failed-summary和原日志，不虚构PMC值，也不将其等同于普通C26程序必然失败；普通trace完整成功。暂不继续相同PMC模式，使用已验证trace与实际ISA辅助调优。
+- C27最终私有准入树实现已应用到本地生产文件，SHA3c3f871e44841fd95505e07f76a8633114f96fbf68bd92187906a597843f573d。按namespace前后逐字比较，RS私有namespace以外全部不变，包括hybrid成员体、公开设备入口和更上层调用。354轮模型通过；开始双节点同步及正常build/全目标构建。这里不以模型或控制PUT数预测真实带宽。
+
+- 网络恢复后续接原 C27 构建进程，未重复启动。正常 build/ 全目标到 100%，build_exit=0；源码 3c3f871e44841fd95505e07f76a8633114f96fbf68bd92187906a597843f573d，APP fa91d4d64fd4bd26b2fb211e44de769e3566bf952f91a004b553871901ac0ed3，库 24840e4881ffc7ec43cbf7829315d5caec3d5ddd0c23fed02b8627fbc0079654，CMakeCache 与 C26 一致。开始归档和独立正确性链接；此时尚无 C27 GPU 正确性及性能结论。
+- 覆盖边界复核：354 轮 CPU 模型含每个 rank 单独拒绝、不同模式和乱序交付；既有 GPU protocol/inplace fixture 覆盖正常路径和全体 alias 拒绝，不能把它描述为已经覆盖 GPU 上单 rank 拒绝。树的源生命周期证明与真实 GPU/NIC 可见性验证分开记录。
+- C27完整正确性序列exit0，下载后独立复核：13专项/边界均16PE errors0，82矩阵1312唯一case/PE记录，4项双接口fullteam protocol/inplace各12条唯一类型通过，两项真实延迟输入及三项900次调用均16PE通过；c27-correctness-verified.json。旧strided barrier失败继续排除并记录，未宣称修复。
+- 两节点C27部署清单及当前动态依赖逐项相同；归档与正常build/相同。16个目标符号实际ISA逐份下载核验、UNDECODED=0。gfx936设备tester资源VGPR128/SGPR108/LDS11288/private1256；冻结基线对应128/108/1048/1352。主机int多WG kernel为128/108/11288/1192，基线128/106/11288/936。这是静态资源证据，不能据此判定当前回退根因或实际occupancy。
+- Ruling: 冻结基线主机在C26阶段累计三次超时，C27首轮先执行设备ABBA和主机B-only完整曲线，后者明确不计入正式ABBA验收；用于候选双接口筛选，避免未经诊断继续盲目补失败主机组。待候选测量后继续基线停滞诊断；代价是此轮不能直接形成主机五组验收结论。
+
+- C27设备5组合格ABBA全部完成，每版10条完整曲线。1/2/4/8MiB中位数89.245/97.530/101.810/104.360 GB/s，min–max分别87.47–91.41/95.41–98.49/100.93–102.54/103.68–104.59；按约定中位数门槛四点通过。4/8/64B各组均超过5%回退，合并变化-6.275/-6.423/-6.278%，整体验收仍失败。主机B-only不计正式组数。
+- 冻结基线普通HIP trace c27-baseline-host-profile-trace1完成exit0，rank0/8各750个RS kernel。rank0在4/8/16/32/64MiB平均2017.34/40188.26/102287.76/6833.96/11665.92us；8/16MiB最大103329.58/167342.05us。rank8平均40194.79/102308.96us，与rank0相应低谷一致。8/16MiB launch API中位数rank0约5.24/4.80us、rank8约2.41/2.41us，stream间隙比例rank0仅0.0315%/0.0127%。本次复现数十毫秒kernel长尾，未复现300s超时；不能把两者直接视为同一已证明机制，更不能据trace确定NIC/驱动硬件根因。分析SHA7761e5ed5af049fdd6808f32b7c4704c18dc688dfca640e47441e92b77fa8a10；诊断曲线不加入验收。
+- 为准入树消融重新链接C26库与C27同一批标准测试对象（旧C26/C27正常全构建的tile_rma对象哈希不同，不能忽略该差异）。对照另名c26-tree-ablation-parent，保留实际对象字节，不覆盖旧C26、冻结基线或C27正常build。链接只在设备五组和基线trace全部结束后启动；当前尚无该消融实测。
