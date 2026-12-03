@@ -1,0 +1,106 @@
+{
+  "commit": "353702d1a0e546d610c62541481ab0ce1f236ba7",
+  "source_sha256": "c9b985a097cac351d4476e617fba87bc3ab99da580f6e7203d011c866e8aec2d",
+  "app_sha256": "4b9f47afe0997b20cf763903ee8924c54d916bf8c5023736a6a493307a872ab5",
+  "library_sha256": "3cf47de1515f9559e839c37d48598271452cd84dcf8ef114e520a2ec9cef814a",
+  "report_sha256": "e8b1c7410fe1e1f9bd264ba03793709e3c36a3e88397947c77fbe98f7543e3d6",
+  "policy": "Preserve C28 implementation, artifacts, workload and original evidence. New verification is additive; mandatory fixes require a separate candidate and new performance checks. No acceptance waiver inferred.",
+  "snapshot_sha256": "ed4d524e56885fe1b38fd623455779158e6887d33022428e8aeaab98ad70abcf",
+  "historical_reference_only": true,
+  "overall_acceptance": false,
+  "accepted_original_groups": {
+    "device": [
+      {
+        "group": "c28-device-abba-pilot2",
+        "summary_sha256": "bed83e6261749c5e6456ac5122e60f6aec4540932be4af758b6036f0840b30ee",
+        "raw_sha256": {
+          "c28-device-abba-pilot2-bw61-activity.jsonl": "a7f6dc9b99f13d4c1d9cfd5ed79bc88914d6f6d5989e0fa38537c00179f3f27a",
+          "c28-device-abba-pilot2-bw45-activity.jsonl": "497c0d88dc98db7856b3dd39554f9fe9b7515bda82c8a3600a8b0f3b9045f40f",
+          "rs-baseline-device-performance-c28-device-abba-pilot2-1-A.log": "d159202f4eb50bd4d9ede8a12e7e0ec80c8a4b689e82c1fc427932725e2eb2ce",
+          "rs-baseline-device-performance-c28-device-abba-pilot2-1-A.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "rs-c28-read64-pipe128-admissiontwolevel-device-performance-c28-device-abba-pilot2-2-B.log": "4be788650194649b522d445c096612366365936cbb5180c30619ca517ce1d710",
+          "rs-c28-read64-pipe128-admissiontwolevel-device-performance-c28-device-abba-pilot2-2-B.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "rs-c28-read64-pipe128-admissiontwolevel-device-performance-c28-device-abba-pilot2-3-B.log": "f59c930b07982622f27cd1d8b8af2262ced4af627b4842514438e555db8bb18b",
+          "rs-c28-read64-pipe128-admissiontwolevel-device-performance-c28-device-abba-pilot2-3-B.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "rs-baseline-device-performance-c28-device-abba-pilot2-4-A.log": "11d3d5771abdb8f22d4b4c40d771bc35f7b59698a5a7b019f554c56f3f3f09be",
+          "rs-baseline-device-performance-c28-device-abba-pilot2-4-A.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "c28-device-abba-pilot2-controller.json": "b23d1870efeeb647b76b43c347b3a52beb902d80dfbe86e44974084e46f12564"
+        }
+      }
+    ],
+    "host": [
+      {
+        "group": "c28-host-abba-pilot1",
+        "summary_sha256": "e95cfadf7d393843c0f4f48a4589d9f9df6f9a093b2cae3939d16523ec4681a6",
+        "raw_sha256": {
+          "c28-host-abba-pilot1-bw61-activity.jsonl": "d57d7384b33001e2690f91536509dd019b319af4df313c1b0989188517fc5d98",
+          "c28-host-abba-pilot1-bw45-activity.jsonl": "552a577eb932a1daabf7117b123d6e7998664f556b8d065003af0025ce4a183f",
+          "rs-baseline-onstream-performance-c28-host-abba-pilot1-1-A.log": "ba8af92d39e273cb02a79b6fc4b115959136ea7d34c9fa8dea3b700d58143d01",
+          "rs-baseline-onstream-performance-c28-host-abba-pilot1-1-A.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "rs-c28-read64-pipe128-admissiontwolevel-onstream-performance-c28-host-abba-pilot1-2-B.log": "cd7a34764b381829da8b475cb6d1100fe1ccc8a996a839298a6d6820bec6d7b7",
+          "rs-c28-read64-pipe128-admissiontwolevel-onstream-performance-c28-host-abba-pilot1-2-B.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "rs-c28-read64-pipe128-admissiontwolevel-onstream-performance-c28-host-abba-pilot1-3-B.log": "93c300d4aa6f224b3ed36f51315b36bf130b04eb26ed657838721e26a2f88b39",
+          "rs-c28-read64-pipe128-admissiontwolevel-onstream-performance-c28-host-abba-pilot1-3-B.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "rs-baseline-onstream-performance-c28-host-abba-pilot1-4-A.log": "72b58fd11d5b3596f5026e9eab1d74392d1b73aad33b45fafa4f37181f14a6b8",
+          "rs-baseline-onstream-performance-c28-host-abba-pilot1-4-A.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "c28-host-abba-pilot1-controller.json": "9317110046c01680cf08e52dfe281bac96fac7fa06b9c22fa02b2b43fa787b31"
+        }
+      }
+    ]
+  },
+  "reference_medians": {
+    "device": {
+      "1": 0.14500000000000002,
+      "2": 0.275,
+      "4": 0.0,
+      "8": 0.0,
+      "16": 0.01,
+      "32": 0.02,
+      "64": 0.03,
+      "128": 0.06,
+      "256": 0.13,
+      "512": 0.26,
+      "1024": 0.51,
+      "2048": 1.0150000000000001,
+      "4096": 1.67,
+      "8192": 2.27,
+      "16384": 4.45,
+      "32768": 8.565000000000001,
+      "65536": 18.439999999999998,
+      "131072": 31.494999999999997,
+      "262144": 47.84,
+      "524288": 63.66,
+      "1048576": 88.91,
+      "2097152": 96.66499999999999,
+      "4194304": 102.02,
+      "8388608": 103.53
+    },
+    "host": {
+      "4": 0.0,
+      "8": 0.0,
+      "16": 0.0,
+      "32": 0.0,
+      "64": 0.0,
+      "128": 0.0,
+      "256": 0.01,
+      "512": 0.02,
+      "1024": 0.03,
+      "2048": 0.07,
+      "4096": 0.13,
+      "8192": 0.17,
+      "16384": 0.34,
+      "32768": 0.655,
+      "65536": 1.21,
+      "131072": 2.03,
+      "262144": 5.84,
+      "524288": 9.385000000000002,
+      "1048576": 14.325,
+      "2097152": 24.405,
+      "4194304": 38.24,
+      "8388608": 55.97,
+      "16777216": 71.35499999999999,
+      "33554432": 81.62,
+      "67108864": 91.695
+    }
+  }
+}
